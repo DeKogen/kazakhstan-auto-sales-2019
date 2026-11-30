@@ -122,6 +122,16 @@ def clean_powertrain(data, audit):
     # Последовательность 2,7; 3,7; …; 26,7 похожа на автозаполнение.
     niva_series = niva & volumes.str.fullmatch(r'(?:[2-9]|1\d|2[0-6])[,.]7', na=False)
     engine.loc[niva_series] = 1.7
+    # В двух конкретных комплектациях встретилось 8,7 л. Сверяем остальные
+    # известные значения этой комплектации, чтобы не менять другие двигатели.
+    for brand, model, trim, expected in [
+        ('Volkswagen', 'Polo', 'Polo Comfortline MPI 81 кВт (110 л.с.)', 1.6),
+        ('Isuzu', 'NMR', 'Isuzu NMR85', 3.0),
+    ]:
+        same_trim = data['brand'].eq(brand) & data['model'].eq(model) & data['trim'].eq(trim)
+        peers = engine.loc[same_trim & engine.ne(8.7)].dropna()
+        if len(peers) >= 2 and peers.eq(expected).all():
+            engine.loc[same_trim & engine.eq(8.7)] = expected
     data['engine_volume'] = engine
     audit['niva_sequence_fixed'] = int(niva_series.sum())
     audit['jaguar_power_instead_of_volume'] = int((electric_jaguar & volumes.str.contains('400', na=False)).sum())
@@ -240,13 +250,16 @@ def _volume(frame):
     returned = units.lt(0)
     known_units, known_value = _sale_values(frame)
     priced_units = known_units.sum()
+    priced_records = known_value.count()
     gross_value = known_value.sum(min_count=1)
     return {
         "sold_units": units[sold].sum(),
         "returned_units": -units[returned].sum(),
         "net_units": units.sum(min_count=1) if len(frame) else 0,
         "priced_sold_units": priced_units,
+        "priced_sale_records": priced_records,
         "sales_value": gross_value,
+        "mean_sale_record_value": gross_value / priced_records if priced_records else np.nan,
         "mean_sale_price": gross_value / priced_units if priced_units > 0 else np.nan,
     }
 
